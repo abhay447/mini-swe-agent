@@ -298,6 +298,49 @@ def test_cost_limit_zero_is_preserved():
         assert mock_get_agent.call_args.args[2]["cost_limit"] == 0
 
 
+def test_compaction_cli_options_are_passed_to_agent_config():
+    """Test that compaction CLI options are preserved in agent config."""
+    with (
+        patch("minisweagent.run.mini.configure_if_first_time"),
+        patch("minisweagent.run.mini.get_agent") as mock_get_agent,
+        patch("minisweagent.run.mini.get_model") as mock_get_model,
+        patch("minisweagent.run.mini.get_environment") as mock_get_env,
+        patch("minisweagent.run.mini.get_config_from_spec") as mock_get_config,
+    ):
+        mock_get_model.return_value = Mock()
+        mock_get_env.return_value = Mock()
+        mock_get_config.return_value = {"agent": {"system_template": "test"}, "env": {}, "model": {}}
+        mock_agent = Mock()
+        mock_get_agent.return_value = mock_agent
+
+        main(
+            config_spec=[str(DEFAULT_CONFIG_FILE)],
+            model_name="test-model",
+            task="Test compaction config",
+            yolo=False,
+            output=None,
+            model_class=None,
+            agent_class=None,
+            environment_class=None,
+            compaction_strategy="sliding_window",
+            compaction_threshold=0.6,
+            compaction_context_window=200_000,
+            compaction_chars_per_token=3.5,
+            compaction_cooldown=5,
+            compaction_recent_interactions=8,
+            compaction_verbatim_interactions=2,
+        )
+
+        agent_config = mock_get_agent.call_args.args[2]
+        assert agent_config["compaction_strategy"] == "sliding_window"
+        assert agent_config["compaction_threshold"] == 0.6
+        assert agent_config["compaction_context_window"] == 200_000
+        assert agent_config["compaction_chars_per_token"] == 3.5
+        assert agent_config["compaction_cooldown"] == 5
+        assert agent_config["compaction_recent_interactions"] == 8
+        assert agent_config["compaction_verbatim_interactions"] == 2
+
+
 def test_mini_help():
     """Test that mini --help works correctly."""
     result = subprocess.run(
@@ -558,6 +601,59 @@ def test_exit_immediately_flag_with_typer_runner():
         args, kwargs = mock_get_agent.call_args
         # The config (third positional arg) should contain confirm_exit
         assert args[2].get("confirm_exit") is False
+
+
+def test_compaction_options_with_typer_runner():
+    """Test compaction flags using typer's test runner."""
+    from typer.testing import CliRunner
+
+    with (
+        patch("minisweagent.run.mini.configure_if_first_time"),
+        patch("minisweagent.run.mini.get_agent") as mock_get_agent,
+        patch("minisweagent.run.mini.get_model") as mock_get_model,
+        patch("minisweagent.run.mini.get_environment") as mock_get_env,
+        patch("minisweagent.run.mini.get_config_from_spec") as mock_get_config,
+    ):
+        mock_get_model.return_value = Mock()
+        mock_get_env.return_value = Mock()
+        mock_get_config.return_value = {"agent": {"system_template": "test"}, "env": {}, "model": {}}
+        mock_agent = Mock()
+        mock_agent.run.return_value = {"exit_status": "Success", "result": "Result"}
+        mock_get_agent.return_value = mock_agent
+
+        result = CliRunner().invoke(
+            app,
+            [
+                "--task",
+                "Test task",
+                "--model",
+                "test-model",
+                "--compaction-strategy",
+                "coding_memory",
+                "--compaction-threshold",
+                "0.65",
+                "--compaction-context-window",
+                "100000",
+                "--compaction-chars-per-token",
+                "4.5",
+                "--compaction-cooldown",
+                "6",
+                "--compaction-recent-interactions",
+                "9",
+                "--compaction-verbatim-interactions",
+                "4",
+            ],
+        )
+
+        assert result.exit_code == 0
+        agent_config = mock_get_agent.call_args.args[2]
+        assert agent_config["compaction_strategy"] == "coding_memory"
+        assert agent_config["compaction_threshold"] == 0.65
+        assert agent_config["compaction_context_window"] == 100000
+        assert agent_config["compaction_chars_per_token"] == 4.5
+        assert agent_config["compaction_cooldown"] == 6
+        assert agent_config["compaction_recent_interactions"] == 9
+        assert agent_config["compaction_verbatim_interactions"] == 4
 
 
 def test_output_file_is_created(tmp_path):

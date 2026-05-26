@@ -11,6 +11,7 @@ from minisweagent.models.openrouter_model import (
     OpenRouterRateLimitError,
 )
 from minisweagent.models.utils.actions_text import format_observation_messages, parse_regex_actions
+from minisweagent.models.utils.token_usage import estimate_litellm_token_usage
 
 logger = logging.getLogger("openrouter_textbased_model")
 
@@ -56,6 +57,9 @@ class OpenRouterTextbasedModel(OpenRouterModel):
                 raise OpenRouterAPIError(f"HTTP {response.status_code}: {response.text}") from e
         except requests.exceptions.RequestException as e:
             raise OpenRouterAPIError(f"Request failed: {e}") from e
+
+    def estimate_token_usage(self, messages: list[dict]) -> dict | None:
+        return estimate_litellm_token_usage(self.config.model_name, self._prepare_messages_for_api(messages))
 
     def _parse_actions(self, response: dict) -> list[dict]:
         """Parse actions from the model response. Raises FormatError if not exactly one action."""

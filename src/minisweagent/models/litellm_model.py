@@ -19,6 +19,7 @@ from minisweagent.models.utils.anthropic_utils import _reorder_anthropic_thinkin
 from minisweagent.models.utils.cache_control import set_cache_control
 from minisweagent.models.utils.openai_multimodal import expand_multimodal_content
 from minisweagent.models.utils.retry import retry
+from minisweagent.models.utils.token_usage import estimate_litellm_token_usage
 
 logger = logging.getLogger("litellm_model")
 
@@ -76,6 +77,12 @@ class LitellmModel:
         prepared = [{k: v for k, v in msg.items() if k != "extra"} for msg in messages]
         prepared = _reorder_anthropic_thinking_blocks(prepared)
         return set_cache_control(prepared, mode=self.config.set_cache_control)
+
+    def estimate_token_usage(self, messages: list[dict]) -> dict[str, Any] | None:
+        """Estimate input tokens, including the static bash tool schema."""
+        return estimate_litellm_token_usage(
+            self.config.model_name, self._prepare_messages_for_api(messages), tools=[BASH_TOOL]
+        )
 
     def query(self, messages: list[dict[str, str]], **kwargs) -> dict:
         for attempt in retry(logger=logger, abort_exceptions=self.abort_exceptions):

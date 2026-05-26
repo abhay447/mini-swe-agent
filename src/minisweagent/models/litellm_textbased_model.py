@@ -2,6 +2,7 @@ import litellm
 
 from minisweagent.models.litellm_model import LitellmModel, LitellmModelConfig
 from minisweagent.models.utils.actions_text import format_observation_messages, parse_regex_actions
+from minisweagent.models.utils.token_usage import estimate_litellm_token_usage
 
 
 class LitellmTextbasedModelConfig(LitellmModelConfig):
@@ -25,6 +26,9 @@ class LitellmTextbasedModel(LitellmModel):
         except litellm.exceptions.AuthenticationError as e:
             e.message += " You can permanently set your API key with `mini-extra config set KEY VALUE`."
             raise e
+
+    def estimate_token_usage(self, messages: list[dict]) -> dict | None:
+        return estimate_litellm_token_usage(self.config.model_name, self._prepare_messages_for_api(messages))
 
     def _parse_actions(self, response: dict) -> list[dict]:
         """Parse actions from the model response. Raises FormatError if not exactly one action."""

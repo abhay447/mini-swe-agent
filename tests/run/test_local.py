@@ -1,3 +1,4 @@
+import json
 import re
 from unittest.mock import patch
 
@@ -46,6 +47,14 @@ def test_local_end_to_end(local_test_data):
             model_class=None,
             agent_class=None,
             environment_class=None,
+            compaction_strategy=None,
+            compaction_threshold=None,
+            compaction_context_window=None,
+            compaction_chars_per_token=None,
+            compaction_cooldown=None,
+            compaction_recent_interactions=None,
+            compaction_verbatim_interactions=None,
+            exit_immediately=False,
         )  # type: ignore
 
     assert agent is not None
@@ -59,3 +68,68 @@ def test_local_end_to_end(local_test_data):
     assert_observations_match(expected_observations, messages)
 
     assert agent.n_calls == len(model_responses), f"Expected {len(model_responses)} steps, got {agent.n_calls}"
+
+
+def test_mini_end_to_end_triggers_compaction_with_large_output(tmp_path, monkeypatch):
+    large_output = "x" * 5000
+    model = DeterministicModel(
+        outputs=[
+            make_output(
+                "Create factorial and emit large stdout.",
+                [
+                    {
+                        "command": (
+                            "python - <<'PY'\n"
+                            "from pathlib import Path\n"
+                            "Path('test_factorial.py').write_text("
+                            "'def factorial(n):\\n    return 1 if n <= 1 else n * factorial(n - 1)\\n'"
+                            ")\n"
+                            f"print({large_output!r})\n"
+                            "PY"
+                        )
+                    }
+                ],
+            ),
+            make_output(
+                "Submit.",
+                [{"command": "echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && echo wrote factorial"}],
+            ),
+        ]
+    )
+    output = tmp_path / "run.traj.json"
+    monkeypatch.chdir(tmp_path)
+
+    with (
+        patch("minisweagent.run.mini.configure_if_first_time"),
+        patch("minisweagent.run.mini.get_model", return_value=model),
+    ):
+        agent = main(
+            model_name="deterministic",
+            config_spec=["mini_textbased.yaml"],
+            yolo=True,
+            task="Write a factorial program in test_factorial.py, print a large output, then submit.",
+            output=output,
+            cost_limit=10,
+            model_class="deterministic",
+            agent_class=None,
+            environment_class=None,
+            compaction_strategy="coding_memory",
+            compaction_threshold=0.7,
+            compaction_context_window=1000,
+            compaction_chars_per_token=1,
+            compaction_cooldown=0,
+            compaction_recent_interactions=None,
+            compaction_verbatim_interactions=None,
+            exit_immediately=True,
+        )  # type: ignore
+
+    assert agent.messages[-1]["extra"]["exit_status"] == "Submitted"
+    assert (tmp_path / "test_factorial.py").exists()
+    assert output.exists()
+    assert agent._n_compactions >= 1
+    assert any(message.get("extra", {}).get("compaction") for message in agent.messages)
+    assert large_output not in str(agent.messages)
+    assert large_output in str(agent.message_archive)
+    trajectory = json.loads(output.read_text())
+    assert trajectory["info"]["model_stats"]["compactions"] >= 1
+    assert trajectory["message_archive"]

@@ -1,4 +1,9 @@
+import json
+
+import pytest
+
 from minisweagent.agents.default import DefaultAgent, TokenUsage
+from minisweagent.environments.local import LocalEnvironment
 from minisweagent.models.test_models import DeterministicModel, make_output
 from minisweagent.models.utils.content_string import get_content_string
 
@@ -33,6 +38,16 @@ class InvalidTokenEstimateModel(DeterministicModel):
     def estimate_token_usage(self, messages: list[dict]):
         self.last_estimated_messages = list(messages)
         return object()
+
+
+class RecordingDeterministicModel(DeterministicModel):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.query_messages: list[list[dict]] = []
+
+    def query(self, messages: list[dict[str, str]], **kwargs) -> dict:
+        self.query_messages.append(list(messages))
+        return super().query(messages, **kwargs)
 
 
 def make_agent(model: DeterministicModel, **kwargs) -> DefaultAgent:
@@ -106,6 +121,59 @@ def test_fallback_character_estimate_triggers_compaction_without_model_estimator
     assert agent.token_usage.context_window == 100
 
 
+def test_realistic_coding_run_triggers_compaction_with_large_tool_output(tmp_path):
+    large_output = "x" * 5000
+    model = RecordingDeterministicModel(
+        outputs=[
+            make_output(
+                "Create a factorial file and emit a large command output.",
+                [
+                    {
+                        "command": (
+                            "python - <<'PY'\n"
+                            "from pathlib import Path\n"
+                            "Path('test_factorial.py').write_text('def factorial(n):\\n    return 1 if n <= 1 else n * factorial(n - 1)\\n')\n"
+                            f"print({large_output!r})\n"
+                            "PY"
+                        )
+                    }
+                ],
+            ),
+            make_output(
+                "Submit the completed task.",
+                [{"command": "echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && echo wrote factorial"}],
+            ),
+        ]
+    )
+    agent = DefaultAgent(
+        model=model,
+        env=LocalEnvironment(cwd=str(tmp_path)),
+        system_template="system prompt",
+        instance_template="task: {{task}}",
+        cost_limit=0,
+        compaction_context_window=1000,
+        compaction_chars_per_token=1,
+        compaction_cooldown=0,
+    )
+
+    result = agent.run("Write a factorial program in python, call it test_factorial.py")
+
+    assert result["exit_status"] == "Submitted"
+    assert (tmp_path / "test_factorial.py").exists()
+    assert agent._n_compactions >= 1
+    assert len(model.query_messages) == 2
+    second_prompt = model.query_messages[1]
+    assert second_prompt[0]["content"] == "system prompt"
+    assert "factorial program" in text(second_prompt[1])
+    assert second_prompt[2]["extra"]["compaction"]
+    compaction_text = text(second_prompt[2])
+    assert "## World State" in compaction_text
+    assert "## Current Running Memory" in compaction_text
+    assert "[truncated]" in compaction_text
+    assert large_output[:1000] not in json.dumps(second_prompt)
+    assert large_output in json.dumps(agent.message_archive)
+
+
 def test_invalid_model_token_estimate_is_ignored_without_fallback():
     agent = make_agent(InvalidTokenEstimateModel(outputs=[make_output("next", [])]))
     add_seed_messages(agent)
@@ -164,6 +232,21 @@ def test_compaction_builds_world_state_and_current_running_memory_tiers():
     assert "## Current Running Memory" in memory_text
     assert "assistant 2" in memory_text
     assert "assistant 11" in memory_text
+
+
+def test_zero_recent_interactions_moves_all_history_to_world_state():
+    agent = make_agent(ShrinkingTokenModel(outputs=[]), compaction_recent_interactions=0)
+    add_seed_messages(agent)
+    add_interactions(agent, 4)
+
+    agent.compact_messages(TokenUsage(tokens=70, context_window=100, ratio=0.7, threshold_reached=True))
+
+    memory_text = text(agent.messages[2])
+    assert "## World State" in memory_text
+    assert "assistant 0" in memory_text
+    assert "assistant 3" in memory_text
+    current_memory = memory_text.split("## Current Running Memory", 1)[1].split("Use the verbatim", 1)[0]
+    assert "assistant" not in current_memory
 
 
 def test_compaction_truncates_large_command_outputs_in_memory():
@@ -264,3 +347,22 @@ def test_full_message_archive_is_serialized_after_compaction():
     data = agent.serialize()
     assert len(data["message_archive"]) > len(data["messages"])
     assert any("assistant 0" in text(message) for message in data["message_archive"])
+
+
+@pytest.mark.parametrize(
+    ("config", "bad_value"),
+    [
+        ({"compaction_strategy": "unknown"}, "unknown"),
+        ({"compaction_chars_per_token": 0}, 0),
+        ({"compaction_threshold": -0.1}, -0.1),
+        ({"compaction_context_window": -1}, -1),
+        ({"compaction_cooldown": -1}, -1),
+        ({"compaction_recent_interactions": -1}, -1),
+        ({"compaction_verbatim_interactions": -1}, -1),
+    ],
+)
+def test_invalid_compaction_config_is_rejected(config, bad_value):
+    with pytest.raises(Exception) as exc_info:
+        make_agent(DeterministicModel(outputs=[]), **config)
+
+    assert str(bad_value) in str(exc_info.value)

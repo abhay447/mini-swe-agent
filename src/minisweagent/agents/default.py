@@ -10,9 +10,10 @@ import traceback
 from copy import deepcopy
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import Literal
 
 from jinja2 import StrictUndefined, Template
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from minisweagent import Environment, Model, __version__
 from minisweagent.exceptions import InterruptAgentFlow, LimitsExceeded, TimeExceeded
@@ -33,19 +34,19 @@ class AgentConfig(BaseModel):
     """Stop agent after exceeding (!) this cost."""
     wall_time_limit_seconds: int = 0
     """Stop agent after this many seconds of wall-clock time. 0 means no limit."""
-    compaction_threshold: float = 0.7
+    compaction_threshold: float = Field(default=0.7, ge=0)
     """Call compact_messages() when estimated tokens reach this fraction of the context window. 0 disables."""
-    compaction_strategy: str = "coding_memory"
+    compaction_strategy: Literal["off", "sliding_window", "coding_memory"] = "coding_memory"
     """Compaction strategy: off, sliding_window, or coding_memory."""
-    compaction_context_window: int = 0
+    compaction_context_window: int = Field(default=0, ge=0)
     """Fallback context window when the model cannot report one. 0 means unknown."""
-    compaction_chars_per_token: float = 4.0
+    compaction_chars_per_token: float = Field(default=4.0, gt=0)
     """Fallback character/token ratio when provider token counting is unavailable."""
-    compaction_cooldown: int = 3
+    compaction_cooldown: int = Field(default=3, ge=0)
     """Minimum number of model calls between compactions."""
-    compaction_recent_interactions: int = 10
+    compaction_recent_interactions: int = Field(default=10, ge=0)
     """Number of recent interactions to summarize in current running memory."""
-    compaction_verbatim_interactions: int = 3
+    compaction_verbatim_interactions: int = Field(default=3, ge=0)
     """Number of recent interactions to keep verbatim after compaction."""
     output_path: Path | None = None
     """Save the trajectory to this path."""
@@ -219,7 +220,11 @@ class DefaultAgent:
             return
 
         old_world_state = self._world_state
-        older_interactions = interactions[: -self.config.compaction_recent_interactions]
+        older_interactions = (
+            interactions[: -self.config.compaction_recent_interactions]
+            if self.config.compaction_recent_interactions
+            else interactions
+        )
         if older_interactions:
             self._world_state = self._merge_world_state(old_world_state, self._summarize_interactions(older_interactions))
 
@@ -298,6 +303,11 @@ class DefaultAgent:
             return update
         return f"{current}\n\n{update}"
 
+    def _last_interactions(self, interactions: list[list[dict]], n_interactions: int) -> list[list[dict]]:
+        if n_interactions <= 0:
+            return []
+        return interactions[-n_interactions:]
+
     def _summarize_interactions(self, interactions: list[list[dict]], *, max_chars: int = 800) -> str:
         return "\n".join(
             f"- Interaction {i}: {self._summarize_interaction(interaction, max_chars=max_chars)}"
@@ -321,7 +331,7 @@ class DefaultAgent:
     def _build_compacted_messages(
         self, *, seed_messages: list[dict], interactions: list[list[dict]], n_verbatim: int, summary_chars: int
     ) -> list[dict]:
-        recent_interactions = interactions[-self.config.compaction_recent_interactions :]
+        recent_interactions = self._last_interactions(interactions, self.config.compaction_recent_interactions)
         memory = self.model.format_message(
             role="user",
             content=(

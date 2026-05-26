@@ -50,6 +50,25 @@ class RecordingDeterministicModel(DeterministicModel):
         return super().query(messages, **kwargs)
 
 
+class SummaryDeterministicModel(ShrinkingTokenModel):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.summary_prompts: list[str] = []
+
+    def query(self, messages: list[dict[str, str]], **kwargs) -> dict:
+        if messages and "coding-agent run" in text(messages[0]):
+            self.summary_prompts.append(text(messages[-1]))
+            return make_output("LLM summary: edited factorial.py and tests are pending.", [])
+        return super().query(messages, **kwargs)
+
+
+class FailingSummaryModel(ShrinkingTokenModel):
+    def query(self, messages: list[dict[str, str]], **kwargs) -> dict:
+        if messages and "coding-agent run" in text(messages[0]):
+            raise RuntimeError("summary failed")
+        return super().query(messages, **kwargs)
+
+
 def make_agent(model: DeterministicModel, **kwargs) -> DefaultAgent:
     return DefaultAgent(
         model=model,
@@ -232,6 +251,33 @@ def test_compaction_builds_world_state_and_current_running_memory_tiers():
     assert "## Current Running Memory" in memory_text
     assert "assistant 2" in memory_text
     assert "assistant 11" in memory_text
+
+
+def test_llm_memory_strategy_uses_model_summary_before_truncation():
+    model = SummaryDeterministicModel(outputs=[])
+    agent = make_agent(model, compaction_strategy="llm_memory")
+    add_seed_messages(agent)
+    add_interactions(agent, 12)
+
+    agent.compact_messages(TokenUsage(tokens=70, context_window=100, ratio=0.7, threshold_reached=True))
+
+    memory = agent.messages[2]
+    assert model.summary_prompts
+    assert "LLM summary: edited factorial.py and tests are pending." in text(memory)
+    assert memory["extra"]["summary_source"] == "llm"
+    assert agent.serialize()["info"]["model_stats"]["compaction_model_calls"] >= 1
+
+
+def test_llm_memory_strategy_falls_back_to_deterministic_summary():
+    agent = make_agent(FailingSummaryModel(outputs=[]), compaction_strategy="llm_memory")
+    add_seed_messages(agent)
+    add_interactions(agent, 12)
+
+    agent.compact_messages(TokenUsage(tokens=70, context_window=100, ratio=0.7, threshold_reached=True))
+
+    memory = agent.messages[2]
+    assert "assistant 0" in text(memory)
+    assert memory["extra"]["summary_source"] == "deterministic"
 
 
 def test_zero_recent_interactions_moves_all_history_to_world_state():

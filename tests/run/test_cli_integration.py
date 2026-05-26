@@ -322,7 +322,7 @@ def test_compaction_cli_options_are_passed_to_agent_config():
             model_class=None,
             agent_class=None,
             environment_class=None,
-            compaction_strategy="sliding_window",
+            compaction_strategy="llm_memory",
             compaction_threshold=0.6,
             compaction_context_window=200_000,
             compaction_chars_per_token=3.5,
@@ -332,7 +332,7 @@ def test_compaction_cli_options_are_passed_to_agent_config():
         )
 
         agent_config = mock_get_agent.call_args.args[2]
-        assert agent_config["compaction_strategy"] == "sliding_window"
+        assert agent_config["compaction_strategy"] == "llm_memory"
         assert agent_config["compaction_threshold"] == 0.6
         assert agent_config["compaction_context_window"] == 200_000
         assert agent_config["compaction_chars_per_token"] == 3.5

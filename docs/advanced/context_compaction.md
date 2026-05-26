@@ -14,7 +14,7 @@ The compaction design has seven goals:
 4. Keep the freshest interactions verbatim whenever possible.
 5. Avoid repeated compactions on adjacent turns.
 6. Preserve a full audit trail even when the prompt sent to the model is compacted.
-7. Offer both a simple sliding-window strategy and a coding-aware memory strategy.
+7. Offer simple sliding-window, deterministic coding-memory, and LLM-assisted memory strategies.
 
 ## Definitions
 
@@ -48,6 +48,7 @@ Supported strategies:
 - `off`: disable compaction.
 - `sliding_window`: preserve seed messages and keep only the freshest interactions that fit.
 - `coding_memory`: preserve seed messages, insert tiered memory, and retain freshest verbatim interactions when they fit.
+- `llm_memory`: ask the active model to summarize memory tiers first, then apply the same truncation and fitting fallback as `coding_memory`.
 
 The default strategy is `coding_memory`.
 
@@ -155,6 +156,18 @@ It should:
 
 The verbose command outputs should remain in the message archive even when compacted out of the model prompt. A future retrieval tool can use the archive to recover a full output by message ID without rerunning the command.
 
+### LLM memory
+
+The `llm_memory` strategy has the same final prompt layout as `coding_memory`, but it first asks the active model to summarize the durable world state and current running memory. The generated summaries are then passed through the same candidate-fitting loop as deterministic memory:
+
+1. Preserve the seed messages unchanged.
+2. Ask the model for compact world-state and running-memory summaries.
+3. Insert the LLM-generated summaries into the compaction memory message.
+4. Reduce verbatim interactions and truncate summaries if the candidate remains too large.
+5. Fall back to deterministic summaries if the model summary call fails.
+
+This strategy can preserve semantic task state better than pure truncation, but it costs extra model calls during compaction and depends on the active model producing useful summaries.
+
 ## Retention policy
 
 Compaction should follow this retention order:
@@ -204,6 +217,8 @@ The compaction test suite should cover:
 - `sliding_window` keeps recent interactions without inserting a memory message.
 - Seed messages are preserved unchanged.
 - The compaction memory message contains `World State` and `Current Running Memory`.
+- `llm_memory` uses a model-generated summary before truncating memory text.
+- `llm_memory` falls back to deterministic summaries when the summary call fails.
 - Older interactions are summarized into world state.
 - The last three interactions are retained verbatim when the compacted prompt fits.
 - Verbatim interactions are reduced when the compacted prompt remains too large.

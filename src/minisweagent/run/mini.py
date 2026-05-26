@@ -60,7 +60,7 @@ def main(
     task: str | None = typer.Option(None, "-t", "--task", help="Task/problem statement", show_default=False),
     yolo: bool = typer.Option(False, "-y", "--yolo", help="Run without confirmation"),
     cost_limit: float | None = typer.Option(None, "-l", "--cost-limit", help="Cost limit. Set to 0 to disable."),
-    compaction_strategy: str | None = typer.Option(None, "--compaction-strategy", help="Compaction strategy: off, sliding_window, or coding_memory."),
+    compaction_strategy: str | None = typer.Option(None, "--compaction-strategy", help="Compaction strategy: off, sliding_window, coding_memory, or llm_memory."),
     compaction_threshold: float | None = typer.Option(None, "--compaction-threshold", help="Compact when prompt tokens reach this fraction of the context window."),
     compaction_context_window: int | None = typer.Option(None, "--compaction-context-window", help="Fallback context window for character-based token estimates."),
     compaction_chars_per_token: float | None = typer.Option(None, "--compaction-chars-per-token", help="Fallback characters per token for token estimates."),

@@ -60,6 +60,13 @@ def main(
     task: str | None = typer.Option(None, "-t", "--task", help="Task/problem statement", show_default=False),
     yolo: bool = typer.Option(False, "-y", "--yolo", help="Run without confirmation"),
     cost_limit: float | None = typer.Option(None, "-l", "--cost-limit", help="Cost limit. Set to 0 to disable."),
+    compaction_strategy: str | None = typer.Option(None, "--compaction-strategy", help="Compaction strategy: off, sliding_window, coding_memory, or llm_memory."),
+    compaction_threshold: float | None = typer.Option(None, "--compaction-threshold", help="Compact when prompt tokens reach this fraction of the context window."),
+    compaction_context_window: int | None = typer.Option(None, "--compaction-context-window", help="Fallback context window for character-based token estimates."),
+    compaction_chars_per_token: float | None = typer.Option(None, "--compaction-chars-per-token", help="Fallback characters per token for token estimates."),
+    compaction_cooldown: int | None = typer.Option(None, "--compaction-cooldown", help="Minimum model calls between compactions."),
+    compaction_recent_interactions: int | None = typer.Option(None, "--compaction-recent-interactions", help="Recent interactions to summarize in running memory."),
+    compaction_verbatim_interactions: int | None = typer.Option(None, "--compaction-verbatim-interactions", help="Recent interactions to keep verbatim after compaction."),
     config_spec: list[str] = typer.Option([str(DEFAULT_CONFIG_FILE)], "-c", "--config", help=_CONFIG_SPEC_HELP_TEXT),
     output: Path | None = typer.Option(DEFAULT_OUTPUT_FILE, "-o", "--output", help="Output trajectory file"),
     exit_immediately: bool = typer.Option(False, "--exit-immediately", help="Exit immediately when the agent wants to finish instead of prompting.", rich_help_panel="Advanced"),
@@ -78,6 +85,17 @@ def main(
             "agent_class": agent_class or UNSET,
             "mode": "yolo" if yolo else UNSET,
             "cost_limit": cost_limit if cost_limit is not None else UNSET,
+            "compaction_strategy": compaction_strategy or UNSET,
+            "compaction_threshold": compaction_threshold if compaction_threshold is not None else UNSET,
+            "compaction_context_window": compaction_context_window if compaction_context_window is not None else UNSET,
+            "compaction_chars_per_token": compaction_chars_per_token if compaction_chars_per_token is not None else UNSET,
+            "compaction_cooldown": compaction_cooldown if compaction_cooldown is not None else UNSET,
+            "compaction_recent_interactions": compaction_recent_interactions
+            if compaction_recent_interactions is not None
+            else UNSET,
+            "compaction_verbatim_interactions": compaction_verbatim_interactions
+            if compaction_verbatim_interactions is not None
+            else UNSET,
             "confirm_exit": False if exit_immediately else UNSET,
             "output_path": output or UNSET,
         },

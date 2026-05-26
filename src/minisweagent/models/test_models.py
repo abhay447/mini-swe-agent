@@ -92,6 +92,8 @@ class DeterministicModelConfig(BaseModel):
     """List of exact output messages to return in sequence. Each dict should have 'role', 'content', and 'extra' (with 'actions')."""
     model_name: str = "deterministic"
     cost_per_call: float = 1.0
+    token_count: int | None = None
+    context_window: int | None = None
     observation_template: str = (
         "{% if output.exception_info %}<exception>{{output.exception_info}}</exception>\n{% endif %}"
         "<returncode>{{output.returncode}}</returncode>\n<output>\n{{output.output}}</output>"
@@ -106,6 +108,7 @@ class DeterministicModel:
         """Initialize with a list of output messages to return in sequence."""
         self.config = DeterministicModelConfig(**kwargs)
         self.current_index = -1
+        self.last_estimated_messages: list[dict] | None = None
 
     def query(self, messages: list[dict[str, str]], **kwargs) -> dict:
         self.current_index += 1
@@ -114,6 +117,12 @@ class DeterministicModel:
             return self.query(messages, **kwargs)
         GLOBAL_MODEL_STATS.add(self.config.cost_per_call)
         return output
+
+    def estimate_token_usage(self, messages: list[dict]) -> dict[str, Any] | None:
+        self.last_estimated_messages = list(messages)
+        if self.config.token_count is None:
+            return None
+        return {"tokens": self.config.token_count, "context_window": self.config.context_window}
 
     def format_message(self, **kwargs) -> dict:
         return expand_multimodal_content(kwargs, pattern=self.config.multimodal_regex)
@@ -148,6 +157,8 @@ class DeterministicToolcallModelConfig(BaseModel):
     """List of exact output messages with tool_calls to return in sequence."""
     model_name: str = "deterministic_toolcall"
     cost_per_call: float = 1.0
+    token_count: int | None = None
+    context_window: int | None = None
     observation_template: str = (
         "{% if output.exception_info %}<exception>{{output.exception_info}}</exception>\n{% endif %}"
         "<returncode>{{output.returncode}}</returncode>\n<output>\n{{output.output}}</output>"
@@ -162,6 +173,7 @@ class DeterministicToolcallModel:
         """Initialize with a list of toolcall output messages to return in sequence."""
         self.config = DeterministicToolcallModelConfig(**kwargs)
         self.current_index = -1
+        self.last_estimated_messages: list[dict] | None = None
 
     def query(self, messages: list[dict[str, str]], **kwargs) -> dict:
         self.current_index += 1
@@ -170,6 +182,12 @@ class DeterministicToolcallModel:
             return self.query(messages, **kwargs)
         GLOBAL_MODEL_STATS.add(self.config.cost_per_call)
         return output
+
+    def estimate_token_usage(self, messages: list[dict]) -> dict[str, Any] | None:
+        self.last_estimated_messages = list(messages)
+        if self.config.token_count is None:
+            return None
+        return {"tokens": self.config.token_count, "context_window": self.config.context_window}
 
     def format_message(self, **kwargs) -> dict:
         return expand_multimodal_content(kwargs, pattern=self.config.multimodal_regex)
@@ -206,6 +224,8 @@ class DeterministicResponseAPIToolcallModelConfig(BaseModel):
     """List of exact Response API output messages to return in sequence."""
     model_name: str = "deterministic_response_api_toolcall"
     cost_per_call: float = 1.0
+    token_count: int | None = None
+    context_window: int | None = None
     observation_template: str = (
         "{% if output.exception_info %}<exception>{{output.exception_info}}</exception>\n{% endif %}"
         "<returncode>{{output.returncode}}</returncode>\n<output>\n{{output.output}}</output>"
@@ -222,6 +242,7 @@ class DeterministicResponseAPIToolcallModel:
         """Initialize with a list of Response API output messages to return in sequence."""
         self.config = DeterministicResponseAPIToolcallModelConfig(**kwargs)
         self.current_index = -1
+        self.last_estimated_messages: list[dict] | None = None
 
     def query(self, messages: list[dict[str, str]], **kwargs) -> dict:
         self.current_index += 1
@@ -230,6 +251,12 @@ class DeterministicResponseAPIToolcallModel:
             return self.query(messages, **kwargs)
         GLOBAL_MODEL_STATS.add(self.config.cost_per_call)
         return output
+
+    def estimate_token_usage(self, messages: list[dict]) -> dict[str, Any] | None:
+        self.last_estimated_messages = list(messages)
+        if self.config.token_count is None:
+            return None
+        return {"tokens": self.config.token_count, "context_window": self.config.context_window}
 
     def format_message(self, **kwargs) -> dict:
         """Format message in Responses API format."""

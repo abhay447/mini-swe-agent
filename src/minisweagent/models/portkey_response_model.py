@@ -15,6 +15,7 @@ from minisweagent.models.utils.actions_toolcall_response import (
     parse_toolcall_actions_response,
 )
 from minisweagent.models.utils.retry import retry
+from minisweagent.models.utils.token_usage import estimate_litellm_token_usage
 
 logger = logging.getLogger("portkey_response_model")
 
@@ -90,6 +91,13 @@ class PortkeyResponseAPIModel:
             else:
                 result.append({k: v for k, v in msg.items() if k != "extra"})
         return result
+
+    def estimate_token_usage(self, messages: list[dict]) -> dict[str, Any] | None:
+        return estimate_litellm_token_usage(
+            self.config.litellm_model_name_override or self.config.model_name,
+            self._prepare_messages_for_api(messages),
+            tools=[BASH_TOOL_RESPONSE_API],
+        )
 
     def query(self, messages: list[dict[str, str]], **kwargs) -> dict:
         for attempt in retry(logger=logger, abort_exceptions=self.abort_exceptions):

@@ -1,4 +1,5 @@
 import random
+from typing import Any
 
 from pydantic import BaseModel
 
@@ -31,6 +32,17 @@ class RouletteModel:
         response = model.query(*args, **kwargs)
         response["model_name"] = model.config.model_name
         return response
+
+    def estimate_token_usage(self, messages: list[dict]) -> dict[str, Any] | None:
+        estimates = [
+            estimate
+            for model in self.models
+            if hasattr(model, "estimate_token_usage")
+            if (estimate := model.estimate_token_usage(messages)) is not None
+        ]
+        if not estimates:
+            return None
+        return max(estimates, key=lambda estimate: estimate["tokens"])
 
     def serialize(self) -> dict:
         return {

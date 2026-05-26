@@ -5,6 +5,7 @@ exit_statuses*.yaml
 preds.json
 *.traj.json
 .env
+.creds
 traj.json
 .claude/**
 .vscode/**
